@@ -62,7 +62,7 @@ fn get_merge_list<'a, DB: Clone + 'static>(
         })
         .collect();
 
-    ret.sort_by(|a, b| b.swap.arb_profit_eth().cmp(&a.swap.arb_profit_eth()));
+    ret.sort_by_key(|b| std::cmp::Reverse(b.swap.arb_profit_eth()));
 
     ret
 }

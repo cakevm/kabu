@@ -199,7 +199,7 @@ where
                         }
                         processed_swaps.insert(swap_key);
                         ready_requests.push(compose_data.clone());
-                        ready_requests.sort_by(|r0,r1| r1.swap.arb_profit().cmp(&r0.swap.arb_profit())  );
+                        ready_requests.sort_by_key(|r1| std::cmp::Reverse(r1.swap.arb_profit()));
 
                         // Keep only top 20 most profitable swaps to prevent O(n²) comparison explosion
                         if ready_requests.len() > 20 {
@@ -348,7 +348,7 @@ mod test {
         };
         ready_requests.push(SwapComposeData { swap: Swap::BackrunSwapLine(sp2), ..SwapComposeData::default() });
 
-        ready_requests.sort_by(|a, b| a.swap.arb_profit().cmp(&b.swap.arb_profit()));
+        ready_requests.sort_by_key(|a| a.swap.arb_profit());
 
         assert_eq!(ready_requests[0].swap.arb_profit(), U256::from(1));
         assert_eq!(ready_requests[1].swap.arb_profit(), U256::from(2));

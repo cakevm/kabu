@@ -139,7 +139,7 @@ where
 
                                 processed_swaps.insert(swap_key);
                                 swap_paths.push(sign_request.clone());
-                                swap_paths.sort_by(|a, b| b.swap.arb_profit_eth().cmp(&a.swap.arb_profit_eth() ) );
+                                swap_paths.sort_by_key(|b| std::cmp::Reverse(b.swap.arb_profit_eth()));
 
                                 // Keep only top 20 most profitable swaps to prevent O(n²) comparison explosion
                                 if swap_paths.len() > 20 {
