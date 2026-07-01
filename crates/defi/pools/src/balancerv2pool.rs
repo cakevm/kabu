@@ -6,7 +6,14 @@ use kabu_defi_abi::balancer::IBalancerV2Pool::IBalancerV2PoolInstance;
 use kabu_defi_abi::balancer::IVault;
 use kabu_defi_abi::balancer::IVault::IVaultInstance;
 use kabu_defi_address_book::BalancerV2Address;
-use kabu_types_market::PoolError;
+use alloy_evm::EvmEnv;
+use kabu_evm_db::KabuDBError;
+use kabu_evm_utils::evm_call;
+use kabu_types_market::{
+    Pool, PoolAbiEncoder, PoolClass, PoolError, PoolId, PoolProtocol, PreswapRequirement, RequiredState, SwapDirection,
+};
+use revm::DatabaseRef;
+use std::any::Any;
 
 /// A Balancer V2 pool. All pools are custodied by the singleton Vault, so the swap
 /// target is always the Vault and the pool is identified by its `bytes32` poolId.
@@ -84,6 +91,132 @@ pub(crate) fn in_amount_from_deltas(deltas: &[I256]) -> Result<U256, PoolError> 
         return Err(PoolError::InvalidInput { reason: "in delta not positive" });
     }
     Ok(d.unsigned_abs())
+}
+
+impl BalancerV2Pool {
+    /// Build the state that must be preloaded to simulate swaps. Adding a representative
+    /// `queryBatchSwap` per direction lets the prestate tracer capture all Vault + pool
+    /// storage (weights/amp/scaling) and any rate providers those calls touch.
+    fn build_required_state(&self) -> Result<RequiredState> {
+        let mut state = RequiredState::new();
+
+        // Captures the Vault storage holding this pool's token balances.
+        state.add_call(self.vault, IVault::getPoolTokensCall { poolId: self.pool_id }.abi_encode());
+
+        for i in 0..self.tokens.len() {
+            for j in 0..self.tokens.len() {
+                if i == j {
+                    continue;
+                }
+                let amount = self.balances.get(i).copied().unwrap_or(U256::ZERO) / U256::from(100);
+                if amount.is_zero() {
+                    continue;
+                }
+                let data =
+                    build_query_batch_swap_calldata(self.pool_id, IVault::SwapKind::GIVEN_IN, self.tokens[i], self.tokens[j], amount);
+                state.add_call(self.vault, data);
+            }
+        }
+        Ok(state)
+    }
+}
+
+impl Pool for BalancerV2Pool {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+    fn get_class(&self) -> PoolClass {
+        PoolClass::BalancerV2
+    }
+    fn get_protocol(&self) -> PoolProtocol {
+        PoolProtocol::BalancerV2
+    }
+    fn get_address(&self) -> PoolId {
+        PoolId::Address(self.pool_address)
+    }
+    fn get_pool_id(&self) -> PoolId {
+        PoolId::Address(self.pool_address)
+    }
+    fn get_fee(&self) -> U256 {
+        self.fee
+    }
+    fn get_tokens(&self) -> Vec<Address> {
+        self.tokens.clone()
+    }
+
+    fn get_swap_directions(&self) -> Vec<SwapDirection> {
+        let mut ret = Vec::new();
+        for i in 0..self.tokens.len() {
+            for j in 0..self.tokens.len() {
+                if i != j {
+                    ret.push((self.tokens[i], self.tokens[j]).into());
+                }
+            }
+        }
+        ret
+    }
+
+    fn calculate_out_amount(
+        &self,
+        db: &dyn DatabaseRef<Error = KabuDBError>,
+        evm_env: &EvmEnv,
+        token_address_from: &Address,
+        token_address_to: &Address,
+        in_amount: U256,
+    ) -> Result<(U256, u64), PoolError> {
+        let call_data =
+            build_query_batch_swap_calldata(self.pool_id, IVault::SwapKind::GIVEN_IN, *token_address_from, *token_address_to, in_amount);
+        let (value, gas_used, _) = evm_call(db, evm_env.clone(), self.vault, call_data)?;
+        let deltas = IVault::queryBatchSwapCall::abi_decode_returns(&value)
+            .map_err(|e| PoolError::AbiDecodingError { method: "queryBatchSwap", source: e })?;
+        let out = out_amount_from_deltas(&deltas)?;
+        if out.is_zero() {
+            return Err(PoolError::InvalidInput { reason: "out amount is zero" });
+        }
+        Ok((out, gas_used))
+    }
+
+    fn calculate_in_amount(
+        &self,
+        db: &dyn DatabaseRef<Error = KabuDBError>,
+        evm_env: &EvmEnv,
+        token_address_from: &Address,
+        token_address_to: &Address,
+        out_amount: U256,
+    ) -> Result<(U256, u64), PoolError> {
+        let call_data =
+            build_query_batch_swap_calldata(self.pool_id, IVault::SwapKind::GIVEN_OUT, *token_address_from, *token_address_to, out_amount);
+        let (value, gas_used, _) = evm_call(db, evm_env.clone(), self.vault, call_data)?;
+        let deltas = IVault::queryBatchSwapCall::abi_decode_returns(&value)
+            .map_err(|e| PoolError::AbiDecodingError { method: "queryBatchSwap", source: e })?;
+        let amount_in = in_amount_from_deltas(&deltas)?;
+        if amount_in.is_zero() {
+            return Err(PoolError::InvalidInput { reason: "in amount is zero" });
+        }
+        Ok((amount_in, gas_used))
+    }
+
+    fn can_flash_swap(&self) -> bool {
+        false
+    }
+    fn can_calculate_in_amount(&self) -> bool {
+        true
+    }
+    fn get_abi_encoder(&self) -> Option<&dyn PoolAbiEncoder> {
+        None // Phase 2: execution encoder
+    }
+    fn get_read_only_cell_vec(&self) -> Vec<U256> {
+        Vec::new()
+    }
+    fn get_state_required(&self) -> Result<RequiredState> {
+        self.build_required_state()
+    }
+    fn is_native(&self) -> bool {
+        false
+    }
+    fn preswap_requirement(&self) -> PreswapRequirement {
+        PreswapRequirement::Allowance
+    }
 }
 
 #[cfg(test)]
