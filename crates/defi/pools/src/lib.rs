@@ -1,5 +1,6 @@
 extern crate core;
 
+pub use balancerv2pool::BalancerV2Pool;
 pub use curvepool::{CurvePool, CurvePoolAbiEncoder};
 pub use kabu_types_market::PoolsLoadingConfig;
 pub use loaders::*;
@@ -14,6 +15,7 @@ pub mod state_readers;
 mod uniswapv2pool;
 mod uniswapv3pool;
 
+mod balancerv2pool;
 mod curvepool;
 pub mod protocols;
 

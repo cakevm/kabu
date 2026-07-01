@@ -1,6 +1,14 @@
 use alloy_primitives::{Address, address};
 
 #[non_exhaustive]
+pub struct BalancerV2Address;
+
+impl BalancerV2Address {
+    /// Balancer V2 Vault (mainnet) — singleton that custodies all pool tokens.
+    pub const VAULT: Address = address!("BA12222222228d8Ba445958a75a0704d566BF2C8");
+}
+
+#[non_exhaustive]
 pub struct TokenAddressEth;
 
 impl TokenAddressEth {
