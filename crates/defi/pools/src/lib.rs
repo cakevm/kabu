@@ -1,5 +1,6 @@
 extern crate core;
 
+pub use balancerv2pool::BalancerV2Pool;
 pub use curvepool::{CurvePool, CurvePoolAbiEncoder};
 pub use kabu_types_market::PoolsLoadingConfig;
 pub use loaders::*;
