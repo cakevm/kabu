@@ -253,4 +253,48 @@ mod tests {
         // wrong sign is rejected
         assert!(out_amount_from_deltas(&[out_delta, in_delta]).is_err());
     }
+
+    // Fork integration test (requires an archive node in MAINNET_WS). Run with:
+    //   cargo test -p kabu-defi-pools balancerv2pool::tests::test_balancer_v2_pool -- --ignored --nocapture
+    #[ignore]
+    #[tokio::test]
+    async fn test_balancer_v2_pool() -> eyre::Result<()> {
+        use crate::BalancerV2Pool;
+        use alloy_evm::EvmEnv;
+        use kabu_evm_db::KabuDBType;
+        use kabu_node_debug_provider::AnvilDebugProviderFactory;
+        use kabu_types_market::{MarketState, Pool, RequiredStateReader};
+        use revm::database::CacheDB;
+
+        let _ = env_logger::try_init();
+        dotenvy::from_filename(".env.test").ok();
+        let node_url = std::env::var("MAINNET_WS")?;
+        let block: u64 = 20045799;
+
+        let client = AnvilDebugProviderFactory::from_node_on_block(node_url, block).await?;
+        // 80/20 BAL/WETH weighted pool.
+        let pool_address = address!("5c6Ee304399DBdB9C8Ef030aB642B10820DB8F56");
+
+        let pool = BalancerV2Pool::fetch_pool_data(client.clone(), pool_address).await?;
+        assert!(pool.tokens.len() >= 2, "expected at least 2 tokens");
+
+        let mut market_state = MarketState::new(KabuDBType::new());
+        let required = pool.get_state_required()?;
+        let update = RequiredStateReader::fetch_calls_and_slots(client.clone(), required, Some(block)).await?;
+        market_state.state_db.apply_geth_update(update);
+
+        let cache_db = CacheDB::new(market_state.state_db.clone());
+        let tokens = pool.tokens.clone();
+        let balances = pool.balances.clone();
+
+        let in_amount = balances[0] / U256::from(1000);
+        let (out_amount, gas_used) = pool.calculate_out_amount(&cache_db, &EvmEnv::default(), &tokens[0], &tokens[1], in_amount)?;
+        assert_ne!(out_amount, U256::ZERO);
+        assert!(gas_used > 0);
+
+        // GIVEN_OUT round-trip: asking to receive `out_amount` should require a non-zero input.
+        let (in_again, _) = pool.calculate_in_amount(&cache_db, &EvmEnv::default(), &tokens[0], &tokens[1], out_amount)?;
+        assert_ne!(in_again, U256::ZERO);
+        Ok(())
+    }
 }
