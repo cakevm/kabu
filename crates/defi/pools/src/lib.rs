@@ -14,6 +14,7 @@ pub mod state_readers;
 mod uniswapv2pool;
 mod uniswapv3pool;
 
+mod balancerv2pool;
 mod curvepool;
 pub mod protocols;
 
