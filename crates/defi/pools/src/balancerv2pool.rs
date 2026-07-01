@@ -1,12 +1,12 @@
 use alloy::primitives::{Address, Bytes, FixedBytes, I256, U256};
 use alloy::providers::{Network, Provider};
 use alloy::sol_types::SolCall;
+use alloy_evm::EvmEnv;
 use eyre::Result;
 use kabu_defi_abi::balancer::IBalancerV2Pool::IBalancerV2PoolInstance;
 use kabu_defi_abi::balancer::IVault;
 use kabu_defi_abi::balancer::IVault::IVaultInstance;
 use kabu_defi_address_book::BalancerV2Address;
-use alloy_evm::EvmEnv;
 use kabu_evm_db::KabuDBError;
 use kabu_evm_utils::evm_call;
 use kabu_types_market::{
@@ -66,12 +66,8 @@ pub(crate) fn build_query_batch_swap_calldata(
         amount,
         userData: Bytes::new(),
     };
-    let funds = IVault::FundManagement {
-        sender: Address::ZERO,
-        fromInternalBalance: false,
-        recipient: Address::ZERO,
-        toInternalBalance: false,
-    };
+    let funds =
+        IVault::FundManagement { sender: Address::ZERO, fromInternalBalance: false, recipient: Address::ZERO, toInternalBalance: false };
     IVault::queryBatchSwapCall { kind, swaps: vec![step], assets: vec![asset_in, asset_out], funds }.abi_encode()
 }
 
